@@ -1,9 +1,199 @@
-// The Swift Programming Language
-// https://docs.swift.org/swift-book
+import Foundation
+import SFSymbolsKit
+import MCP
 
 @main
 struct SFSymbolsMCP {
-    static func main() {
-        print("Hello, world!")
+    static func main() async throws {
+        let symbolsDatabase = try Database.load(from: URL(filePath: "/Applications/SF Symbols.app/Contents/Resources/Metadata", directoryHint: .isDirectory))
+
+        let server = Server(
+            name: "SFSymbolsMCP", version: "1.0.0",
+            capabilities: .init(
+                tools: .init(listChanged: false)
+            )
+        )
+
+        let platformAvailability = JsonSchema.object(
+            description: "Maps each platform name to the first OS version the symbol is available on",
+            additionalProperties: JsonSchema.string()
+        )
+        let nameProperty = JsonSchema.string(description: "Symbol or alias name, e.g. \"circle.fill\"")
+        let resolvedNameProperty = JsonSchema.string(description: "The resolved canonical symbol name")
+
+        let defaultSearchLimit: Int = 25
+
+        let serverTools: [ServerTool] = [
+            .init(
+                definition: Tool(
+                    name: "search",
+                    description: "Find SF Symbols whose name, aliases, or search terms contain the query (case-insensitive substring match)",
+                    inputSchema: JsonSchema.object(
+                        properties: [
+                            "query": JsonSchema.string(),
+                            "limit": JsonSchema.integer(
+                                description: "Maximum number of results to return (default: \(defaultSearchLimit))",
+                                minimum: 1
+                            ),
+                        ],
+                        requiredProperties: ["query"]
+                    ),
+                    annotations: .staticReadOnly,
+                    outputSchema: JsonSchema.object(
+                        properties: [
+                            "names": JsonSchema.array(of: JsonSchema.string())
+                        ],
+                        requiredProperties: ["names"]
+                    )
+                )
+            ) { arguments in
+                let query: String = try arguments.value(for: "query").string()
+                let limitValue = arguments.value(for: "limit")
+                let limit: Int = if case .null = limitValue.underlying {
+                    defaultSearchLimit
+                } else {
+                    try limitValue.int()
+                }
+                guard limit > 0 else {
+                    return .error("limit must be > 0")
+                }
+
+                let searchResults: [Value] = symbolsDatabase
+                    .search(for: query)
+                    .sorted { lhs, rhs in
+                        let lhsCount = lhs.count
+                        let rhsCount = rhs.count
+                        if lhsCount != rhsCount {
+                            // shorter first means closer to the search string
+                            return lhsCount < rhsCount
+                        }
+                        return lhs < rhs
+                    }
+                    .prefix(limit)
+                    .map { .string($0) }
+                return try .success([
+                    "names": .array(searchResults)
+                ])
+            },
+            .init(
+                definition: .init(
+                    name: "availability",
+                    description: "Look up the platform availability of an SF Symbol",
+                    inputSchema: JsonSchema.object(
+                        properties: ["name": nameProperty],
+                        requiredProperties: ["name"]
+                    ),
+                    annotations: .staticReadOnly,
+                    outputSchema: JsonSchema.object(
+                        properties: [
+                            "name": resolvedNameProperty,
+                            "baseAvailability": platformAvailability,
+                            "layerSetAvailability": JsonSchema.object(additionalProperties: platformAvailability),
+                        ],
+                        requiredProperties: ["name", "baseAvailability"]
+                    )
+                )
+            ) { arguments in
+                let name = try arguments.value(for: "name").string()
+
+                let details = try symbolsDatabase.detailsResolvingAlias(for: name)
+                guard let details else {
+                    return .error("No symbol found for: \(name)")
+                }
+
+                var output: [String: Value] = [
+                    "name": .string(details.name),
+                    "baseAvailability": .init(details.baseAvailability),
+                ]
+
+                if let layerSetAvailability = details.layerSetAvailability {
+                    let layerSetAvailabilityValues: [String: Value] = layerSetAvailability.mapValues { .init($0) }
+                    output["layerSetAvailability"] = .object(layerSetAvailabilityValues)
+                }
+
+                return try .success(.object(output))
+            },
+            .init(
+                definition: Tool(
+                    name: "aliases",
+                    description: "List the alias and legacy alias names that refer to an SF Symbol",
+                    inputSchema: JsonSchema.object(
+                        properties: ["name": nameProperty],
+                        requiredProperties: ["name"]
+                    ),
+                    annotations: .staticReadOnly,
+                    outputSchema: JsonSchema.object(
+                        properties: [
+                            "aliases": JsonSchema.array(of: JsonSchema.string()),
+                            "legacyAliases": JsonSchema.array(of: JsonSchema.string()),
+                        ],
+                        requiredProperties: ["aliases", "legacyAliases"]
+                    )
+                )
+            ) { arguments in
+                let name = try arguments.value(for: "name").string()
+
+                return try .success([
+                    "aliases": .array(symbolsDatabase.aliases(for: name).map { Value.string($0) }),
+                    "legacyAliases": .array(symbolsDatabase.legacyAliases(for: name).map { Value.string($0) }),
+                ])
+            },
+        ]
+
+        // avoid copying the implementation into this closure unnecessarily
+        let toolDefinitions: [Tool] = serverTools.map(\.definition)
+        await server.withMethodHandler(ListTools.self) { params in
+            return .init(tools: toolDefinitions)
+        }
+
+        let toolLookup: [String: ServerTool] = serverTools.reduce(into: [:]) { partialResult, serverTool in
+            partialResult[serverTool.definition.name] = serverTool
+        }
+
+        await server.withMethodHandler(CallTool.self) { params in
+            guard let tool = toolLookup[params.name] else {
+                return .error("Unknown tool: \(params.name)")
+            }
+            do {
+                let argumentsContainer = ValueObjectContainer(underlying: params.arguments ?? [:])
+                return try await tool.implementation(argumentsContainer)
+            } catch let error as ValueReadError {
+                return .error(error.description)
+            } catch let error as AvailabilityResolutionError {
+                return .error("Could not resolve availability for release year '\(error.year)'")
+            } catch is AliasCycleError {
+                return .error("Aliases for the requested symbol form a cycle")
+            }
+        }
+
+        let transport = StdioTransport()
+        try await server.start(transport: transport)
+        await server.waitUntilCompleted()
+    }
+}
+
+private extension Tool.Annotations {
+    static let staticReadOnly: Self = .init(readOnlyHint: true, idempotentHint: true, openWorldHint: false)
+}
+
+private extension CallTool.Result {
+    /// A successful result carrying `output` as both structured content and a JSON text block.
+    static func success(_ output: Value) throws -> Self {
+        // return both per <https://modelcontextprotocol.io/specification/2025-11-25/server/tools#structured-content>
+        let encoder = JSONEncoder()
+        let data = try encoder.encode(output)
+        let json = String(decoding: data, as: UTF8.self)
+        return .init(content: [.text(text: json, annotations: nil, _meta: nil)], structuredContent: Optional.some(output))
+    }
+
+    /// A failed result that reports `message` back to the model.
+    static func error(_ message: String) -> Self {
+        .init(content: [.text(text: message, annotations: nil, _meta: nil)], isError: true)
+    }
+}
+
+extension Value {
+    init(_ dictionary: [String: String]) {
+        self = .object(dictionary.mapValues { .string($0) })
     }
 }
