@@ -4,8 +4,25 @@ import MCP
 
 @main
 struct SFSymbolsMCP {
+    /// Resolve the SF Symbols metadata directory from the environment, defaulting to the
+    /// installed app. `SF_SYMBOLS_METADATA_PATH` points directly at the Metadata directory;
+    /// `SF_SYMBOLS_APP_PATH` points at the `.app` bundle.
+    private static func metadataDirectory() -> URL {
+        let env: [String: String] = ProcessInfo.processInfo.environment
+        if let metadataPath = env["SF_SYMBOLS_METADATA_PATH"], !metadataPath.isEmpty {
+            return URL(filePath: metadataPath, directoryHint: .isDirectory)
+        }
+        let resolvedAppPath: String = if let appPath = env["SF_SYMBOLS_APP_PATH"], !appPath.isEmpty {
+            appPath
+        } else {
+            "/Applications/SF Symbols.app"
+        }
+        return URL(filePath: resolvedAppPath, directoryHint: .isDirectory)
+            .appending(path: "Contents/Resources/Metadata", directoryHint: .isDirectory)
+    }
+
     static func main() async throws {
-        let symbolsDatabase = try Database.load(from: URL(filePath: "/Applications/SF Symbols.app/Contents/Resources/Metadata", directoryHint: .isDirectory))
+        let symbolsDatabase = try Database.load(from: self.metadataDirectory())
 
         let server = Server(
             name: "SFSymbolsMCP", version: "1.0.0",
