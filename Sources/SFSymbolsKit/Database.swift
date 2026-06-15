@@ -1,15 +1,24 @@
 import Foundation
 
+/// The name used to refer to a symbol, such as `circle.fill`.
 public typealias SystemName = String
 
+/// A queryable snapshot of the SF Symbols catalog.
+///
+/// Load a database from the SF Symbols app's metadata with ``load(from:)``, then look up
+/// symbols by name with ``details(for:)`` or find symbols matching a query with ``search(for:)``.
 public struct Database: Sendable {
+    /// Availability of each symbol, keyed by ``SystemName``.
     public let baseAvailability: NameAvailability
+    /// Availability of each symbol's individual layer sets, keyed by ``SystemName``.
     public let layerSetAvailability: LayerSetAvailability
 
+    /// Maps an alias to the ``SystemName`` it stands in for.
     public let aliases: [SystemName: SystemName]
+    /// Maps a legacy alias to the ``SystemName`` it stands in for.
     public let legacyAliases: [SystemName: SystemName]
 
-    /// System name to search terms
+    /// Maps a ``SystemName`` to the terms that ``search(for:)`` will match it on.
     public let inverseSearchTable: [SystemName: Array<String>]
 }
 
@@ -21,6 +30,14 @@ public extension Database {
         return decoded
     }
 
+    /// Loads a database from a directory of SF Symbols metadata.
+    ///
+    /// Pass the `Metadata` directory bundled with the SF Symbols app, for example
+    /// `"/Applications/SF Symbols.app/Contents/Resources/Metadata"`.
+    ///
+    /// - Parameter url: The directory containing the metadata files to read.
+    /// - Returns: A database populated from the metadata in `url`.
+    /// - Throws: An error if any expected metadata file is missing or cannot be decoded.
     static func load(from url: URL) throws -> Self {
         let decoder = PropertyListDecoder()
 
@@ -49,16 +66,38 @@ extension Database {
             .map(\.key)
     }
 
+    /// Returns the aliases that point at the given symbol.
+    ///
+    /// This is the reverse of the ``aliases`` table: it finds every alias whose target is
+    /// `systemName`, rather than the target of an alias.
+    ///
+    /// - Parameter systemName: The symbol to find aliases for.
+    /// - Returns: The alias names that stand in for `systemName`, or an empty array if there are none.
     public func aliases(for systemName: SystemName) -> [SystemName] {
         Self.keys(in: aliases, mappingTo: systemName)
     }
 
+    /// Returns the legacy aliases that point at the given symbol.
+    ///
+    /// This is the reverse of the ``legacyAliases`` table: it finds every legacy alias whose target
+    /// is `systemName`, rather than the target of a legacy alias.
+    ///
+    /// - Parameter systemName: The symbol to find legacy aliases for.
+    /// - Returns: The legacy alias names that stand in for `systemName`, or an empty array if there are none.
     public func legacyAliases(for systemName: SystemName) -> [SystemName] {
         Self.keys(in: legacyAliases, mappingTo: systemName)
     }
 }
 
 extension Database {
+    /// Returns the symbols matching the given query.
+    ///
+    /// Matching is case-insensitive and by substring. A symbol is included when `query` appears in
+    /// its name, in an alias or legacy alias name, or in one of its search terms. The result may
+    /// therefore contain alias names in addition to canonical symbol names.
+    ///
+    /// - Parameter query: The text to match against.
+    /// - Returns: The matching symbol and alias names, in no particular order.
     public func search(for query: String) -> Set<SystemName> {
         let lowercasedQuery = query.lowercased()
 
