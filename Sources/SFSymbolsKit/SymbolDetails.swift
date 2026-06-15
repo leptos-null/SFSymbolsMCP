@@ -50,3 +50,48 @@ extension Database {
         )
     }
 }
+
+extension Database {
+    /// Returns the details for the given symbol, following aliases until a canonical symbol is reached.
+    ///
+    /// Unlike ``details(for:)``, this resolves through ``aliases`` and ``legacyAliases``: if
+    /// `systemName` is an alias, its target is looked up, and so on until a canonical symbol is
+    /// found. The returned details describe that resolved symbol, so ``SymbolDetails/name`` may
+    /// differ from `systemName`.
+    ///
+    /// - Parameter systemName: The symbol or alias to look up.
+    /// - Returns: The resolved symbol's details, or `nil` if the name does not resolve to a symbol.
+    /// - Throws: ``AliasCycleError`` if the aliases form a cycle, or ``AvailabilityResolutionError``
+    ///   if the resolved symbol references an availability year that the database cannot resolve.
+    public func detailsResolvingAlias(for systemName: SystemName) throws -> SymbolDetails? {
+        var head: SystemName = systemName
+        var seen: Set<SystemName> = []
+
+        while true {
+            if seen.contains(head) {
+                throw AliasCycleError()
+            }
+
+            let details = try self.details(for: head)
+            if let details {
+                return details
+            }
+
+            seen.insert(head)
+
+            if let resolvedAlias = aliases[head] {
+                head = resolvedAlias
+                continue
+            }
+            if let resolvedAlias = legacyAliases[head] {
+                head = resolvedAlias
+                continue
+            }
+            // not a known name/ alias
+            return nil
+        }
+    }
+}
+
+public struct AliasCycleError: Swift.Error {
+}
