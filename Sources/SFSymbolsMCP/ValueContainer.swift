@@ -30,6 +30,19 @@ enum ValueType: Hashable, Sendable {
     case data
     case array
     case object
+
+    init(of value: Value) {
+        switch value {
+        case .null: self = .null
+        case .bool: self = .bool
+        case .int: self = .int
+        case .double: self = .double
+        case .string: self = .string
+        case .data: self = .data
+        case .array: self = .array
+        case .object: self = .object
+        }
+    }
 }
 
 struct ValueContainer: Sendable {
@@ -95,11 +108,11 @@ extension ValueContainer {
 
 extension ValueReadError: CustomStringConvertible {
     var description: String {
-        let stringyPath: String = ValuePathComponent.description(for: path)
+        let stringyPath = ValuePathComponent.description(for: path)
 
         if case .null = found {
             return "missing '\(stringyPath)' parameter"
         }
-        return "unsupported '\(stringyPath)' value"
+        return "expected \(expected) at '\(stringyPath)', found \(ValueType(of: found))"
     }
 }
