@@ -1,0 +1,109 @@
+# SFSymbolsMCP
+
+An [MCP](<https://modelcontextprotocol.io/>) server that exposes Apple's SF Symbols catalog to language models. It reads the metadata bundled with the **SF Symbols** app and serves three read-only tools: symbol search, platform availability, and alias lookup.
+
+## Requirements
+
+- macOS 13 or later
+- Swift 6.2 toolchain
+- The [SF Symbols](<https://developer.apple.com/sf-symbols/>) app installed (the server reads its bundled metadata; nothing is fetched at runtime)
+
+## Build
+
+```sh
+swift build -c release
+```
+
+The executable is produced at `.build/release/SFSymbolsMCP`. It speaks MCP over stdio.
+
+## Configuration
+
+By default the server reads metadata from `/Applications/SF Symbols.app/Contents/Resources/Metadata`. Two environment variables override the location (the first non-empty one wins):
+
+| Variable | Points at | Example |
+| --- | --- | --- |
+| `SF_SYMBOLS_METADATA_PATH` | the `Metadata` directory directly | `/path/to/Metadata` |
+| `SF_SYMBOLS_APP_PATH` | the `.app` bundle (the `Contents/Resources/Metadata` subpath is derived) | `/Applications/SF Symbols Beta.app` |
+
+## Connecting a client
+
+Point your MCP client at the built binary over stdio. For example, in an `.mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "sf-symbols": {
+      "command": "/absolute/path/to/.build/release/SFSymbolsMCP"
+    }
+  }
+}
+```
+
+To target a beta install, add an `env` block:
+
+```json
+{
+  "mcpServers": {
+    "sf-symbols": {
+      "command": "/absolute/path/to/.build/release/SFSymbolsMCP",
+      "env": { "SF_SYMBOLS_APP_PATH": "/Applications/SF Symbols Beta.app" }
+    }
+  }
+}
+```
+
+## Tools
+
+All tools are read-only.
+
+### `search`
+
+Find symbols whose name, aliases, or search terms contain the query (case-insensitive substring match). Results are ordered shortest-name first.
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `query` | string | yes | Text to match. |
+| `limit` | integer | no | Maximum results (default 25). |
+
+```jsonc
+// search { "query": "heart.fill", "limit": 3 }
+{ "names": ["heart.fill", "bolt.heart.fill", "lock.heart.fill"] }
+```
+
+### `availability`
+
+Look up the platform availability of a symbol. Accepts a canonical name or an alias; aliases are resolved, and the response's `name` reports the resolved canonical symbol. `layerSetAvailability` is present only for symbols that have per-layer-set availability.
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `name` | string | yes | Symbol or alias name, e.g. `circle.fill`. |
+
+```jsonc
+// availability { "name": "volume" }   // "volume" is an alias
+{
+  "name": "speaker",
+  "baseAvailability": {
+    "iOS": "13.0", "macOS": "10.15", "tvOS": "13.0", "visionOS": "1.0", "watchOS": "6.0"
+  }
+}
+```
+
+Unknown names return an error result (`No symbol found for: …`).
+
+### `aliases`
+
+List the alias and legacy alias names that refer to a symbol.
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `name` | string | yes | Symbol or alias name. |
+
+```jsonc
+// aliases { "name": "person.2" }
+{ "aliases": ["person.and.person"], "legacyAliases": ["person.and.person"] }
+```
+
+## Project layout
+
+- **`SFSymbolsKit`** — a standalone library that loads the SF Symbols metadata and answers queries (search, details, availability resolution, alias lookup). No MCP dependency.
+- **`SFSymbolsMCP`** — the executable that wraps `SFSymbolsKit` in an MCP server.
