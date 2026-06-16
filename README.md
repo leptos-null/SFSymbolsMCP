@@ -65,9 +65,18 @@ Find symbols whose name, aliases, or search terms contain the query (case-insens
 | `query` | string | yes | Text to match. |
 | `limit` | integer | no | Maximum results (default 25). |
 
-```jsonc
-// search { "query": "heart.fill", "limit": 3 }
-{ "names": ["heart.fill", "bolt.heart.fill", "lock.heart.fill"] }
+Example: `search(query: "microphone", limit: 5)`
+
+```json
+{
+  "names": [
+    "microphone",
+    "microphone.fill",
+    "microphone.slash",
+    "music.microphone",
+    "microphone.circle"
+  ]
+}
 ```
 
 ### `availability`
@@ -78,13 +87,43 @@ Look up the platform availability of a symbol. Accepts a canonical name or an al
 | --- | --- | --- | --- |
 | `name` | string | yes | Symbol or alias name, e.g. `circle.fill`. |
 
-```jsonc
-// availability { "name": "volume" }   // "volume" is an alias
+Example: `availability(name: "microphone")`
+
+```json
 {
-  "name": "speaker",
   "baseAvailability": {
-    "iOS": "13.0", "macOS": "10.15", "tvOS": "13.0", "visionOS": "1.0", "watchOS": "6.0"
-  }
+    "iOS": "18.0",
+    "macOS": "15.0",
+    "tvOS": "18.0",
+    "visionOS": "2.0",
+    "watchOS": "11.0"
+  },
+  "layerSetAvailability": {
+    "multicolor": {
+      "iOS": "15.0",
+      "macOS": "12.0",
+      "tvOS": "15.0",
+      "visionOS": "1.0",
+      "watchOS": "8.0"
+    }
+  },
+  "name": "microphone"
+}
+```
+
+Example: `availability(name: "mic")`
+
+```json
+{
+  "aliasTarget": "microphone",
+  "baseAvailability": {
+    "iOS": "13.0",
+    "macOS": "10.15",
+    "tvOS": "13.0",
+    "visionOS": "1.0",
+    "watchOS": "6.0"
+  },
+  "name": "mic"
 }
 ```
 
@@ -98,9 +137,15 @@ List the alias and legacy alias names that refer to a symbol.
 | --- | --- | --- | --- |
 | `name` | string | yes | Symbol or alias name. |
 
-```jsonc
-// aliases { "name": "person.2" }
-{ "aliases": ["person.and.person"], "legacyAliases": ["person.and.person"] }
+Example: `aliases(name: "microphone")`
+
+```json
+{
+  "aliases": [
+    "mic"
+  ],
+  "legacyAliases": []
+}
 ```
 
 ## Project layout
