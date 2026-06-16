@@ -36,7 +36,6 @@ struct SFSymbolsMCP {
             additionalProperties: JsonSchema.string()
         )
         let nameProperty = JsonSchema.string(description: "Symbol or alias name, e.g. \"circle.fill\"")
-        let resolvedNameProperty = JsonSchema.string(description: "The resolved canonical symbol name")
 
         let defaultSearchLimit: Int = 25
 
@@ -103,9 +102,11 @@ struct SFSymbolsMCP {
                     annotations: .staticReadOnly,
                     outputSchema: JsonSchema.object(
                         properties: [
-                            "name": resolvedNameProperty,
+                            "name": JsonSchema.string(description: "The name of the resolved symbol. May differ from the requested name if it was exclusively an alias."),
                             "baseAvailability": platformAvailability,
                             "layerSetAvailability": JsonSchema.object(additionalProperties: platformAvailability),
+                            "aliasTarget": JsonSchema.string(description: "The name this symbol is an alias for. Both names render the same glyph, but their availability can differ, so look up the target separately if you need its availability. Absent when this symbol is not an alias."),
+                            "legacyAliasTarget": JsonSchema.string(description: "The name this symbol is a legacy alias for. Like \"aliasTarget\", but for legacy (older, deprecated) aliases. Absent when this symbol is not a legacy alias."),
                         ],
                         requiredProperties: ["name", "baseAvailability"]
                     )
@@ -128,12 +129,20 @@ struct SFSymbolsMCP {
                     output["layerSetAvailability"] = .object(layerSetAvailabilityValues)
                 }
 
+                if let aliasTarget = details.aliasTarget {
+                    output["aliasTarget"] = .string(aliasTarget)
+                }
+
+                if let legacyAliasTarget = details.legacyAliasTarget {
+                    output["legacyAliasTarget"] = .string(legacyAliasTarget)
+                }
+
                 return try .success(.object(output))
             },
             .init(
                 definition: Tool(
                     name: "aliases",
-                    description: "List the alias and legacy alias names that refer to an SF Symbol",
+                    description: "List the alias and legacy alias names that refer to an SF Symbol. An older alias often has wider availability than the name it stands in for, so this can help find a name usable on earlier OS versions.",
                     inputSchema: JsonSchema.object(
                         properties: ["name": nameProperty],
                         requiredProperties: ["name"]
