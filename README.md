@@ -52,6 +52,20 @@ To target a beta install, add an `env` block:
 }
 ```
 
+### Claude Code
+
+Register the server once for all projects (user scope):
+
+```bash
+claude mcp add -s user sf-symbols -- /absolute/path/to/.build/release/SFSymbolsMCP
+```
+
+To target a beta install, add the env override:
+
+```bash
+claude mcp add --env 'SF_SYMBOLS_APP_PATH=/Applications/SF Symbols Beta.app' -s user sf-symbols -- /absolute/path/to/.build/release/SFSymbolsMCP
+```
+
 ## Tools
 
 All tools are read-only.
@@ -81,7 +95,7 @@ Example: `search(query: "microphone", limit: 5)`
 
 ### `availability`
 
-Look up the platform availability of a symbol. Accepts a canonical name or an alias; aliases are resolved, and the response's `name` reports the resolved canonical symbol. `layerSetAvailability` is present only for symbols that have per-layer-set availability.
+Look up the platform availability of a symbol. Accepts a canonical name or an alias. If the name is an alias with no availability of its own, it resolves to the symbol it points at and `name` reports that symbol. If the alias has its own availability, `name` stays the requested name and `aliasTarget` (or `legacyAliasTarget`) reports the symbol it aliases. `layerSetAvailability` is present only for symbols that have per-layer-set availability.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
