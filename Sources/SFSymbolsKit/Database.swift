@@ -60,6 +60,17 @@ public extension Database {
 }
 
 extension Database {
+    /// The names for which ``details(for:)`` returns non-nil
+    ///
+    /// - Note: ``details(for:)`` may still `throw`
+    ///
+    /// Some aliases may not be included in this collection
+    public var allSystemNames: some Collection<SystemName> {
+        baseAvailability.symbols.keys
+    }
+}
+
+extension Database {
     private static func keys(in table: [SystemName: SystemName], mappingTo systemName: SystemName) -> [SystemName] {
         table
             .filter { $0.value == systemName }
